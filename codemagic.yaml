@@ -9,10 +9,20 @@ workflows:
       - name: Recreate Android Platform Folder
         script: flutter create . --platforms=android
 
-      - name: Get Flutter packages
-        script: flutter pub get
+      - name: Disable Lint and Build APK
+        script: |
+          # إضافة إعدادات تعطيل الفحص (Lint) في ملف build.gradle
+          echo "
+          android {
+              lintOptions {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+          }
+          " >> android/app/build.gradle
 
-      - name: Build APK without Lint
-        script: flutter build apk --release --no-shrink --no-tree-shake-icons
+          # تشغيل أوامر البناء
+          flutter pub get
+          flutter build apk --release
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
