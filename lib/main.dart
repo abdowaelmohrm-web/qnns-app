@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -219,7 +220,7 @@ class _SplashScreenState extends State<SplashScreen>
 }
 
 // ============================================================================
-// 2. LOGIN SCREEN (Google Sign-In + Music Toggle)
+// 2. LOGIN SCREEN (Google Sign-In + Anonymous Sign-In + Music Toggle)
 // ============================================================================
 
 class LoginScreen extends StatefulWidget {
@@ -235,6 +236,22 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isMusicPlaying = true;
   bool _isSigningIn = false;
 
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  bool _checkPrivacy() {
+    if (!_privacyAccepted) {
+      _showMessage('Please accept the Privacy Policy to enter.');
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _toggleMusic() async {
     final nextState = !_isMusicPlaying;
     setState(() => _isMusicPlaying = nextState);
@@ -248,41 +265,51 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
-    if (_isSigningIn) return;
-
-    if (!_privacyAccepted) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please accept the Privacy Policy to enter.'),
-        ),
-      );
-      return;
-    }
+    if (_isSigningIn || !_checkPrivacy()) return;
 
     setState(() => _isSigningIn = true);
     try {
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Google Sign-In was cancelled.')),
-          );
-        }
+        _showMessage('Google Sign-In was cancelled.');
         return;
       }
+
+      try {
+        final GoogleSignInAuthentication googleAuth =
+            await googleUser.authentication;
+        final AuthCredential credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        await FirebaseAuth.instance.signInWithCredential(credential);
+      } catch (_) {}
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         _cinematicRoute(MainShellScreen(userAccount: googleUser)),
       );
     } catch (e) {
+      _showMessage('Google Sign-In failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isSigningIn = false);
+      }
+    }
+  }
+
+  Future<void> _handleAnonymousSignIn() async {
+    if (_isSigningIn || !_checkPrivacy()) return;
+
+    setState(() => _isSigningIn = true);
+    try {
+      await FirebaseAuth.instance.signInAnonymously();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Google Sign-In failed: $e')),
+      Navigator.of(context).pushReplacement(
+        _cinematicRoute(const MainShellScreen(isAnonymous: true)),
       );
+    } catch (e) {
+      _showMessage('Anonymous Sign-In failed: $e');
     } finally {
       if (mounted) {
         setState(() => _isSigningIn = false);
@@ -404,6 +431,29 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed:
+                                _isSigningIn ? null : _handleAnonymousSignIn,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.gold,
+                              side: BorderSide(
+                                color: AppColors.gold.withAlpha(160),
+                              ),
+                              minimumSize: const Size(double.infinity, 50),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(Icons.visibility_off_outlined),
+                            label: Text(
+                              'Continue as Guest',
+                              style: GoogleFonts.cairo(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                           const SizedBox(height: 18),
                           Row(
                             children: [
@@ -446,8 +496,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
 class MainShellScreen extends StatefulWidget {
   final GoogleSignInAccount? userAccount;
+  final bool isAnonymous;
 
-  const MainShellScreen({super.key, this.userAccount});
+  const MainShellScreen({
+    super.key,
+    this.userAccount,
+    this.isAnonymous = false,
+  });
 
   @override
   State<MainShellScreen> createState() => _MainShellScreenState();
@@ -471,6 +526,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   Future<void> _signOut() async {
     try {
+      await FirebaseAuth.instance.signOut();
       await GoogleSignIn().signOut();
     } catch (_) {}
     if (!mounted) return;
@@ -479,8 +535,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final userName = widget.userAccount?.displayName ?? 'VIP Member';
-    final userEmail = widget.userAccount?.email ?? 'Signed in with Google';
+    final userName = widget.userAccount?.displayName ??
+        (widget.isAnonymous ? 'Guest Member' : 'VIP Member');
+    final userEmail = widget.userAccount?.email ??
+        (widget.isAnonymous
+            ? 'Anonymous session'
+            : 'Signed in with Google');
 
     return Scaffold(
       appBar: AppBar(
