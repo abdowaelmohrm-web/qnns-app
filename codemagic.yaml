@@ -2,14 +2,12 @@ workflows:
   android-workflow:
     name: Android Build
     max_build_duration: 60
-    instance_type: mac_mini_m1
+    instance_type: linux_x2
     environment:
       flutter: stable
       groups:
         - signing_keys
     scripts:
-      - name: Recreate Android Platform Folder
-        script: flutter create --project-name qnns_app --platforms=android .
       - name: Configure Keystore and Signing
         script: |
           set -e
@@ -27,50 +25,43 @@ workflows:
               if os.path.exists(path):
                   with open(path, "r") as f:
                       content = f.read()
-                  if "signingConfigs" not in content:
-                      signing_block = """
-          android {
-              signingConfigs {
-                  release {
-                      def propsFile = rootProject.file("key.properties")
-                      if (propsFile.exists()) {
-                          def props = new Properties()
-                          props.load(new FileInputStream(propsFile))
-                          keyAlias props["keyAlias"]
-                          keyPassword props["keyPassword"]
-                          storeFile file(props["storeFile"])
-                          storePassword props["storePassword"]
-                      }
-                  }
-              }
-              buildTypes {
-                  release {
-                      signingConfig signingConfigs.release
+                  signing_block = """
+          signingConfigs {
+              release {
+                  def propsFile = rootProject.file("key.properties")
+                  if (propsFile.exists()) {
+                      def props = new Properties()
+                      props.load(new FileInputStream(propsFile))
+                      keyAlias props["keyAlias"]
+                      keyPassword props["keyPassword"]
+                      storeFile file(props["storeFile"])
+                      storePassword props["storePassword"]
                   }
               }
           }
           """
-                      content = content + "\n" + signing_block
-                      with open(path, "w") as f:
-                          f.write(content)
+                  if "signingConfigs {" not in content:
+                      content = content.replace("android {", "android {\n" + signing_block, 1)
+                  content = content.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+                  with open(path, "w") as f:
+                      f.write(content)
           '
       - name: Patch build.gradle to disable Lint
         script: |
-          python3 -c "
-          import os, glob
-          paths = glob.glob('android/app/build.gradle*')
-          for path in paths:
+          python3 -c '
+          import glob, os
+          for path in glob.glob("android/app/build.gradle*"):
               if os.path.exists(path):
-                  with open(path, 'r') as f:
+                  with open(path, "r") as f:
                       content = f.read()
-                  if 'checkReleaseBuilds' not in content:
-                      if path.endswith('.kts'):
-                          content = content.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }')
+                  if "checkReleaseBuilds" not in content:
+                      if path.endswith(".kts"):
+                          content = content.replace("android {", "android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }", 1)
                       else:
-                          content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }')
-                  with open(path, 'w') as f:
+                          content = content.replace("android {", "android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }", 1)
+                  with open(path, "w") as f:
                       f.write(content)
-          "
+          '
       - name: Build APK with Flutter
         script: flutter build apk --release
     artifacts:
