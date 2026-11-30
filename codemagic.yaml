@@ -6,7 +6,7 @@ workflows:
     environment:
       flutter: stable
       groups:
-        - مفاتيح التوقيع
+        - signing_keys
     scripts:
       - name: Recreate Android Platform Folder
         script: flutter create --project-name qnns_app --platforms=android .
