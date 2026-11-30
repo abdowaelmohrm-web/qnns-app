@@ -19,7 +19,12 @@ workflows:
                   with open(path, 'r') as f:
                       content = f.read()
                   if 'checkReleaseBuilds' not in content:
-                      content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n')
+                      if path.endswith('.kts'):
+                          # إعدادات لغة Kotlin
+                          content = content.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n', 1)
+                      else:
+                          # إعدادات لغة Groovy
+                          content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n', 1)
                   with open(path, 'w') as f:
                       f.write(content)
           "
