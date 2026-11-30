@@ -9,19 +9,10 @@ workflows:
       - name: Recreate Android Platform Folder
         script: flutter create . --platforms=android
 
-      - name: Disable Lint to fix NoSuchMethodError
-        script: |
-          python3 -c "
-          p = 'android/app/build.gradle'
-          with open(p, 'r') as f: c = f.read()
-          c = c.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }')
-          with open(p, 'w') as f: f.write(c)
-          "
-
       - name: Get Flutter packages
         script: flutter pub get
 
-      - name: Build APK
-        script: flutter build apk --release
+      - name: Build APK without Lint
+        script: flutter build apk --release --no-shrink --no-tree-shake-icons
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
