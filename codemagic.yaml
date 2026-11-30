@@ -7,21 +7,25 @@ workflows:
       flutter: stable
     scripts:
       - name: Recreate Android Platform Folder
-        script: flutter create . --platforms=android
+        script: flutter create --project-name qnns_app --platforms=android .
 
-      - name: Disable Lint and Build APK
+      - name: Patch build.gradle to disable Lint
         script: |
-          # إضافة إعدادات تعطيل الفحص (Lint) في ملف build.gradle
-          echo "
-          android {
-              lintOptions {
-                  checkReleaseBuilds false
-                  abortOnError false
-              }
-          }
-          " >> android/app/build.gradle
+          python3 -c "
+          import os, glob
+          paths = glob.glob('android/app/build.gradle*')
+          for path in paths:
+              if os.path.exists(path):
+                  with open(path, 'r') as f:
+                      content = f.read()
+                  if 'checkReleaseBuilds' not in content:
+                      content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n')
+                  with open(path, 'w') as f:
+                      f.write(content)
+          "
 
-          # تشغيل أوامر البناء
+      - name: Get Packages and Build
+        script: |
           flutter pub get
           flutter build apk --release
     artifacts:
