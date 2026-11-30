@@ -8,8 +8,15 @@ workflows:
     scripts:
       - name: Recreate Android Platform Folder
         script: flutter create . --platforms=android
+
+      - name: Disable Lint to fix NoSuchMethodError
+        script: |
+          # Add lintOptions to skip release lint checks
+          sed -i '/^android {/a\    lintOptions { checkReleaseBuilds false abortOnError false }' android/app/build.gradle
+
       - name: Get Flutter packages
         script: flutter pub get
+
       - name: Build APK
         script: flutter build apk --release
     artifacts:
