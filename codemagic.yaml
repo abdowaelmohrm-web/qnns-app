@@ -5,8 +5,20 @@ workflows:
     environment:
       flutter: stable
       groups:
-        - signing_keys
+        - signing_keys # مجموعة مفاتيح التوقيع الخاصة بك
+        
     scripts:
+      # 1. إعداد ملف Firebase (يجب أن يكون GOOGLE_SERVICES_JSON مضافاً في Environment Variables)
+      - name: Setup Firebase Config
+        script: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json created successfully."
+          else
+            echo "WARNING: GOOGLE_SERVICES_JSON variable is not set. Firebase might not work."
+          fi
+
+      # 2. تجهيز التوقيع (Signing)
       - name: Configure Keystore and Signing
         script: |
           set -e
@@ -45,6 +57,8 @@ workflows:
                   with open(path, "w") as f:
                       f.write(content)
           '
+
+      # 3. تعطيل Lint
       - name: Patch build.gradle to disable Lint
         script: |
           python3 -c '
@@ -61,7 +75,57 @@ workflows:
                   with open(path, "w") as f:
                       f.write(content)
           '
+
+      # 4. إصلاح مشكلة Android v1 embedding (الخطوة اللي بتصلح الخطأ اللي في الصورة)
+      - name: Fix Android v2 Embedding
+        script: |
+          python3 -c '
+          import glob, os, re
+
+          manifest_paths = glob.glob("android/app/src/main/AndroidManifest.xml")
+          for path in manifest_paths:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      content = f.read()
+                  if "flutterEmbedding" not in content:
+                      content = content.replace(
+                          "<application",
+                          "<application\n        <!-- v2 Embedding -->\n        <meta-data\n            android:name=\"flutterEmbedding\"\n            android:value=\"2\" />"
+                      )
+                  content = re.sub(r'<meta-data\s+android:name="io\.flutter\.app\.android\.SplashScreenUntilFirstFrame".*?/>', '', content, flags=re.DOTALL)
+                  content = content.replace('io.flutter.app.FlutterApplication', '${applicationName}')
+                  with open(path, "w") as f:
+                      f.write(content)
+
+          activity_paths = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True) + \
+                           glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)
+          for path in activity_paths:
+              if os.path.exists(path):
+                  if path.endswith(".kt"):
+                      new_content = """package com.qnns.shat
+
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity: FlutterActivity()
+          """
+                  else:
+                      new_content = """package com.qnns.shat;
+
+          import io.flutter.embedding.android.FlutterActivity;
+
+          public class MainActivity extends FlutterActivity {
+          }
+          """
+                  with open(path, "w") as f:
+                      f.write(new_content)
+          '
+
+      # 5. بناء التطبيق
       - name: Build APK with Flutter
-        script: flutter build apk --release
+        script: |
+          flutter clean
+          flutter pub get
+          flutter build apk --release
+
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
