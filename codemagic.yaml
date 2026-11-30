@@ -5,10 +5,55 @@ workflows:
     instance_type: mac_mini_m1
     environment:
       flutter: stable
+      groups:
+        - مفاتيح التوقيع
     scripts:
       - name: Recreate Android Platform Folder
         script: flutter create --project-name qnns_app --platforms=android .
-
+      - name: Configure Keystore and Signing
+        script: |
+          set -e
+          mkdir -p android/app
+          echo "$CM_KEYSTORE" | tr -d '[:space:]' | base64 --decode > android/app/qnns-key.jks
+          cat <<EOF > android/key.properties
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyPassword=$CM_KEY_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          storeFile=qnns-key.jks
+          EOF
+          python3 -c '
+          import glob, os
+          for path in glob.glob("android/app/build.gradle*"):
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      content = f.read()
+                  if "signingConfigs" not in content:
+                      signing_block = """
+          android {
+              signingConfigs {
+                  release {
+                      def propsFile = rootProject.file("key.properties")
+                      if (propsFile.exists()) {
+                          def props = new Properties()
+                          props.load(new FileInputStream(propsFile))
+                          keyAlias props["keyAlias"]
+                          keyPassword props["keyPassword"]
+                          storeFile file(props["storeFile"])
+                          storePassword props["storePassword"]
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          """
+                      content = content + "\n" + signing_block
+                      with open(path, "w") as f:
+                          f.write(content)
+          '
       - name: Patch build.gradle to disable Lint
         script: |
           python3 -c "
@@ -20,18 +65,13 @@ workflows:
                       content = f.read()
                   if 'checkReleaseBuilds' not in content:
                       if path.endswith('.kts'):
-                          # إعدادات لغة Kotlin
-                          content = content.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n', 1)
+                          content = content.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }')
                       else:
-                          # إعدادات لغة Groovy
-                          content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n', 1)
+                          content = content.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }')
                   with open(path, 'w') as f:
                       f.write(content)
           "
-
-      - name: Get Packages and Build
-        script: |
-          flutter pub get
-          flutter build apk --release
+      - name: Build APK with Flutter
+        script: flutter build apk --release
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
